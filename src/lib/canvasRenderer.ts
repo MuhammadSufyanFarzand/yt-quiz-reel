@@ -1,4 +1,5 @@
 import {
+  ExportResolution,
   ProjectSettings,
   QuizOption,
   RenderFrameState,
@@ -167,6 +168,29 @@ export function getCanvasDimensions(aspectRatio: VideoAspectRatio): {
   return aspectRatio === '9:16'
     ? { width: 1080, height: 1920 }
     : { width: 1920, height: 1080 };
+}
+
+export function getExportDimensions(
+  aspectRatio: VideoAspectRatio,
+  resolution: ExportResolution,
+): { width: number; height: number } {
+  const shortEdgeMap: Record<ExportResolution, number> = {
+    '720p': 720,
+    '1080p': 1080,
+    '1440p': 1440,
+    '4k': 2160,
+  };
+  const longEdgeMap: Record<ExportResolution, number> = {
+    '720p': 1280,
+    '1080p': 1920,
+    '1440p': 2560,
+    '4k': 3840,
+  };
+  const shortEdge = shortEdgeMap[resolution] ?? 1080;
+  const longEdge = longEdgeMap[resolution] ?? 1920;
+  return aspectRatio === '9:16'
+    ? { width: shortEdge, height: longEdge }
+    : { width: longEdge, height: shortEdge };
 }
 
 // Image cache so loaded option images render instantaneously on Canvas
@@ -340,6 +364,60 @@ export async function playSlideVideos(
   );
 }
 
+/**
+ * Seeks every muted option video on the active slide to the exact looping
+ * timestamp for deterministic, frame-accurate offline video export.
+ */
+export async function seekSlideVideosForOfflineFrame(
+  options: QuizOption[],
+  slideElapsedSec: number,
+): Promise<void> {
+  const urls = options
+    .map((o) => o.videoUrl)
+    .filter((u): u is string => Boolean(u));
+  if (urls.length === 0) return;
+
+  await Promise.all(
+    urls.map(async (url) => {
+      const vid = videoCache.get(url);
+      if (!vid || vid.readyState < 2) return;
+      try {
+        if (!vid.paused) vid.pause();
+      } catch {
+        // ignore
+      }
+      const dur =
+        Number.isFinite(vid.duration) && vid.duration > 0.05
+          ? vid.duration
+          : 0;
+      const targetTime =
+        dur > 0 ? ((slideElapsedSec % dur) + dur) % dur : 0;
+
+      if (Math.abs(vid.currentTime - targetTime) < 0.008) {
+        return;
+      }
+
+      await new Promise<void>((resolve) => {
+        let done = false;
+        const finish = () => {
+          if (done) return;
+          done = true;
+          window.clearTimeout(timeout);
+          vid.removeEventListener('seeked', finish);
+          resolve();
+        };
+        const timeout = window.setTimeout(finish, 180);
+        vid.addEventListener('seeked', finish, { once: true });
+        try {
+          vid.currentTime = targetTime;
+        } catch {
+          finish();
+        }
+      });
+    }),
+  );
+}
+
 export function pauseAllCachedVideos(): void {
   videoCache.forEach((vid) => {
     try {
@@ -496,11 +574,16 @@ export function renderQuizFrame(
   settings: ProjectSettings,
 ) {
   const { width, height } = getCanvasDimensions(settings.aspectRatio);
+  const scaleX = ctx.canvas.width > 0 ? ctx.canvas.width / width : 1;
+  const scaleY = ctx.canvas.height > 0 ? ctx.canvas.height / height : 1;
   const isVertical = settings.aspectRatio === '9:16';
   const theme = VIDEO_THEMES[settings.theme] ?? VIDEO_THEMES.midnight;
   const { slide } = state;
 
   ctx.save();
+  ctx.setTransform(scaleX, 0, 0, scaleY, 0, 0);
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
   ctx.clearRect(0, 0, width, height);
 
   // 1. Studio gradient background

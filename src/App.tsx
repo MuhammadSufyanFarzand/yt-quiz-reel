@@ -22,6 +22,15 @@ import {
 } from './lib/canvasRenderer';
 import { PlaybackProgressEvent, runQuizSequence } from './lib/videoRunner';
 import {
+  buildQuizTimeline,
+  exportQuizVideoFast,
+  ExportProgressInfo,
+  getFormatMeta,
+  isWebCodecsSupported,
+} from './lib/fastExporter';
+import {
+  ExportFormat,
+  ExportResolution,
   ProjectSettings,
   QuizSlide,
   RenderFrameState,
@@ -30,7 +39,7 @@ import { SlideSidebar } from './components/SlideSidebar';
 import { SlideEditorPanel } from './components/SlideEditorPanel';
 import { StyleVoicePanel } from './components/StyleVoicePanel';
 import { ScriptOverviewPanel } from './components/ScriptOverviewPanel';
-import { ExportModal } from './components/ExportModal';
+import { ExportedVideoState, ExportModal } from './components/ExportModal';
 
 type InspectorTab = 'editor' | 'style' | 'timeline';
 
@@ -42,6 +51,13 @@ const VALID_THEMES = new Set([
   'studio-light',
   'emerald-quiz',
   'crimson-stage',
+]);
+const VALID_EXPORT_FORMATS = new Set<ExportFormat>(['mp4', 'mov', 'webm']);
+const VALID_EXPORT_RESOLUTIONS = new Set<ExportResolution>([
+  '720p',
+  '1080p',
+  '1440p',
+  '4k',
 ]);
 
 function loadInitialSlides(): QuizSlide[] {
@@ -133,6 +149,16 @@ function loadInitialSettings(): ProjectSettings {
         typeof parsed.soundEffects === 'boolean'
           ? parsed.soundEffects
           : DEFAULT_SETTINGS.soundEffects,
+      exportFormat:
+        parsed.exportFormat && VALID_EXPORT_FORMATS.has(parsed.exportFormat)
+          ? parsed.exportFormat
+          : DEFAULT_SETTINGS.exportFormat,
+      exportResolution:
+        parsed.exportResolution &&
+        VALID_EXPORT_RESOLUTIONS.has(parsed.exportResolution)
+          ? parsed.exportResolution
+          : DEFAULT_SETTINGS.exportResolution,
+      exportFps: parsed.exportFps === 60 ? 60 : DEFAULT_SETTINGS.exportFps,
     };
   } catch {
     // ignore storage read error
@@ -154,11 +180,12 @@ export default function App() {
   const [runMode, setRunMode] = useState<'idle' | 'preview' | 'export'>('idle');
   const [progressEvent, setProgressEvent] =
     useState<PlaybackProgressEvent | null>(null);
+  const [exportProgress, setExportProgress] =
+    useState<ExportProgressInfo | null>(null);
+  const [exportModalOpen, setExportModalOpen] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [exportedVideo, setExportedVideo] = useState<{
-    url: string;
-    filename: string;
-  } | null>(null);
+  const [exportedVideo, setExportedVideo] =
+    useState<ExportedVideoState | null>(null);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const abortRef = useRef<AbortController | null>(null);
@@ -170,6 +197,11 @@ export default function App() {
   }, [slides, activeSlideId]);
 
   const activeSlide = slides[activeSlideIndex] ?? slides[0];
+
+  const estimatedDurationSec = useMemo(
+    () => buildQuizTimeline(slides, settings).totalDurationSec,
+    [slides, settings],
+  );
 
   // Persist slides and settings cleanly to localStorage (strip session-only blob video URLs)
   useEffect(() => {
@@ -294,6 +326,7 @@ export default function App() {
     abortRef.current = null;
     setRunMode('idle');
     setProgressEvent(null);
+    setExportProgress(null);
   }, []);
 
   const handleUpdateSlide = (updated: QuizSlide) => {
@@ -389,9 +422,26 @@ export default function App() {
     });
   };
 
+  const triggerFileDownload = (url: string, filename: string) => {
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+  };
+
+  const buildExportFilename = (ext: string) => {
+    const slug = (settings.title || 'quizreel-video')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-|-$/g, '');
+    const ratioTag = settings.aspectRatio === '9:16' ? '9x16' : '16x9';
+    return `${slug || 'quizreel-video'}-${ratioTag}-${settings.exportResolution}.${ext}`;
+  };
+
   const startPlayback = async (
     targetSlides: QuizSlide[],
-    mode: 'preview' | 'export',
     followSlideSelection: boolean,
   ) => {
     if (!canvasRef.current || targetSlides.length === 0) return;
@@ -400,20 +450,20 @@ export default function App() {
 
     const controller = new AbortController();
     abortRef.current = controller;
-    setRunMode(mode);
+    setRunMode('preview');
     setProgressEvent({
       stage: 'preparing',
       slideIndex: 0,
       totalSlides: targetSlides.length,
-      label: mode === 'export' ? 'Preparing export...' : 'Preparing preview...',
+      label: 'Preparing preview...',
     });
 
     try {
-      const blob = await runQuizSequence({
+      await runQuizSequence({
         canvas: canvasRef.current,
         slides: targetSlides,
         settings,
-        mode,
+        mode: 'preview',
         signal: controller.signal,
         onProgress: (ev) => setProgressEvent(ev),
         onActiveSlideChange: (idx) => {
@@ -422,40 +472,114 @@ export default function App() {
           }
         },
       });
-
-      if (mode === 'export' && blob) {
-        const slug = (settings.title || 'quizreel-video')
-          .toLowerCase()
-          .replace(/[^a-z0-9]+/g, '-')
-          .replace(/^-|-$/g, '');
-        const ratioTag = settings.aspectRatio === '9:16' ? '9x16' : '16x9';
-        const filename = `${slug || 'quizreel-video'}-${ratioTag}.webm`;
-        const url = URL.createObjectURL(blob);
-
-        if (exportedVideo?.url) {
-          URL.revokeObjectURL(exportedVideo.url);
-        }
-        setExportedVideo({ url, filename });
-
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = filename;
-        document.body.appendChild(a);
-        a.click();
-        document.body.removeChild(a);
-      }
     } catch (err) {
       if ((err as DOMException)?.name !== 'AbortError') {
         const msg =
           err instanceof Error
             ? err.message
-            : 'Playback or export encountered an error.';
+            : 'Playback encountered an error.';
         setErrorMessage(msg);
       }
     } finally {
       abortRef.current = null;
       setRunMode('idle');
       setProgressEvent(null);
+    }
+  };
+
+  const startFastExport = async () => {
+    if (slides.length === 0) return;
+    setErrorMessage(null);
+    if (exportedVideo?.url) {
+      URL.revokeObjectURL(exportedVideo.url);
+      setExportedVideo(null);
+    }
+    abortRef.current?.abort();
+
+    const controller = new AbortController();
+    abortRef.current = controller;
+    setRunMode('export');
+    setExportModalOpen(true);
+
+    try {
+      if (isWebCodecsSupported()) {
+        const result = await exportQuizVideoFast({
+          slides,
+          settings,
+          previewCanvas: canvasRef.current,
+          signal: controller.signal,
+          onProgress: (info) => {
+            setExportProgress(info);
+            setProgressEvent({
+              stage: info.stage === 'done' ? 'done' : 'encoding',
+              slideIndex: info.slideIndex,
+              totalSlides: info.totalSlides,
+              label: info.label,
+            });
+          },
+          onActiveSlideChange: (idx) => {
+            if (slides[idx]) {
+              setActiveSlideId(slides[idx].id);
+            }
+          },
+        });
+
+        const filename = buildExportFilename(result.extension);
+        const url = URL.createObjectURL(result.blob);
+        setExportedVideo({ url, filename, result });
+        triggerFileDownload(url, filename);
+      } else if (canvasRef.current) {
+        // Fallback for browsers without WebCodecs
+        const fallbackStart = performance.now();
+        const blob = await runQuizSequence({
+          canvas: canvasRef.current,
+          slides,
+          settings,
+          mode: 'export',
+          signal: controller.signal,
+          onProgress: (ev) => setProgressEvent(ev),
+          onActiveSlideChange: (idx) => {
+            if (slides[idx]) setActiveSlideId(slides[idx].id);
+          },
+        });
+        if (blob) {
+          const isMp4Blob = blob.type.includes('mp4');
+          const ext = isMp4Blob ? 'mp4' : 'webm';
+          const filename = buildExportFilename(ext);
+          const url = URL.createObjectURL(blob);
+          const meta = getFormatMeta(isMp4Blob ? 'mp4' : 'webm');
+          setExportedVideo({
+            url,
+            filename,
+            result: {
+              blob,
+              format: isMp4Blob ? 'mp4' : 'webm',
+              extension: meta.extension,
+              mimeType: blob.type || meta.mimeType,
+              width: canvasRef.current.width,
+              height: canvasRef.current.height,
+              fps: 30,
+              durationSec: estimatedDurationSec,
+              exportElapsedSec: (performance.now() - fallbackStart) / 1000,
+              sizeBytes: blob.size,
+            },
+          });
+          triggerFileDownload(url, filename);
+        }
+      }
+    } catch (err) {
+      if ((err as DOMException)?.name !== 'AbortError') {
+        const msg =
+          err instanceof Error
+            ? err.message
+            : 'Video export encountered an error.';
+        setErrorMessage(msg);
+      }
+    } finally {
+      abortRef.current = null;
+      setRunMode('idle');
+      setProgressEvent(null);
+      setExportProgress(null);
     }
   };
 
@@ -522,18 +646,22 @@ export default function App() {
           <button
             type="button"
             disabled={isRunning}
-            onClick={() => void startPlayback(slides, 'export', true)}
+            onClick={() => {
+              setErrorMessage(null);
+              setExportedVideo(null);
+              setExportModalOpen(true);
+            }}
             className="px-4 py-2 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-500 disabled:opacity-50 rounded-lg inline-flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             {runMode === 'export' ? (
               <>
                 <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                Exporting...
+                Exporting {exportProgress?.percent ?? 0}%
               </>
             ) : (
               <>
                 <Download className="w-3.5 h-3.5" />
-                Export Video
+                Export {(settings.exportFormat || 'mp4').toUpperCase()} ({(settings.exportResolution || '1080p').toUpperCase()})
               </>
             )}
           </button>
@@ -629,8 +757,7 @@ export default function App() {
                   <button
                     type="button"
                     onClick={() =>
-                      activeSlide &&
-                      void startPlayback([activeSlide], 'preview', false)
+                      activeSlide && void startPlayback([activeSlide], false)
                     }
                     className="px-3.5 py-2 text-xs font-medium text-slate-100 bg-slate-800 hover:bg-slate-700 border border-slate-700/80 rounded-lg inline-flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer"
                   >
@@ -640,7 +767,7 @@ export default function App() {
 
                   <button
                     type="button"
-                    onClick={() => void startPlayback(slides, 'preview', true)}
+                    onClick={() => void startPlayback(slides, true)}
                     className="px-4 py-2 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-500 rounded-lg inline-flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer"
                   >
                     <Film className="w-3.5 h-3.5" />
@@ -721,13 +848,33 @@ export default function App() {
         </section>
       </div>
 
-      {/* Export Complete Modal */}
-      {exportedVideo && (
+      {/* Fast Export Configuration, Progress & Download Modal */}
+      {exportModalOpen && (
         <ExportModal
-          videoUrl={exportedVideo.url}
-          filename={exportedVideo.filename}
-          aspectRatio={settings.aspectRatio}
-          onClose={() => setExportedVideo(null)}
+          settings={settings}
+          totalSlides={slides.length}
+          estimatedDurationSec={estimatedDurationSec}
+          isExporting={runMode === 'export'}
+          exportProgress={exportProgress}
+          exportedVideo={exportedVideo}
+          errorMessage={errorMessage}
+          onChangeSettings={(patch) =>
+            setSettings((prev) => ({ ...prev, ...patch }))
+          }
+          onStartExport={() => void startFastExport()}
+          onCancelExport={handleStop}
+          onExportAnother={() => {
+            if (exportedVideo?.url) {
+              URL.revokeObjectURL(exportedVideo.url);
+            }
+            setExportedVideo(null);
+            setErrorMessage(null);
+          }}
+          onClose={() => {
+            if (runMode !== 'export') {
+              setExportModalOpen(false);
+            }
+          }}
         />
       )}
     </div>

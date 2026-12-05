@@ -77,7 +77,7 @@ export function StyleVoicePanel({
               <span>9:16 Vertical</span>
             </div>
             <p className="text-[11px] text-slate-400 mt-1 font-mono tabular-nums">
-              1080 × 1920 · Shorts &amp; Reels
+              Shorts · Reels · TikTok
             </p>
           </button>
 
@@ -96,9 +96,69 @@ export function StyleVoicePanel({
               <span>16:9 Landscape</span>
             </div>
             <p className="text-[11px] text-slate-400 mt-1 font-mono tabular-nums">
-              1920 × 1080 · YouTube
+              YouTube · Widescreen
             </p>
           </button>
+        </div>
+      </div>
+
+      {/* Export File Format & Quality */}
+      <div className="space-y-3 pt-2 border-t border-slate-800/80">
+        <span className="text-xs font-medium text-slate-300 block pt-2">
+          Export Format &amp; Quality
+        </span>
+
+        <div className="grid grid-cols-3 gap-2">
+          {(
+            [
+              { id: 'mp4', label: 'MP4', sub: 'H.264' },
+              { id: 'mov', label: 'MOV', sub: 'QuickTime' },
+              { id: 'webm', label: 'WebM', sub: 'VP9' },
+            ] as const
+          ).map((fmt) => (
+            <button
+              key={fmt.id}
+              type="button"
+              disabled={isLocked}
+              onClick={() => onChangeSettings({ exportFormat: fmt.id })}
+              className={`py-2 px-2.5 rounded-lg border text-center transition-colors cursor-pointer ${
+                settings.exportFormat === fmt.id
+                  ? 'bg-blue-600/20 border-blue-500 text-white'
+                  : 'bg-[#141B29] border-slate-800 text-slate-300 hover:border-slate-700'
+              }`}
+            >
+              <div className="text-xs font-semibold font-mono">.{fmt.label}</div>
+              <div className="text-[10px] text-slate-400 mt-0.5">{fmt.sub}</div>
+            </button>
+          ))}
+        </div>
+
+        <div className="grid grid-cols-4 gap-2">
+          {(
+            [
+              { id: '720p', label: '720p', sub: 'HD' },
+              { id: '1080p', label: '1080p', sub: 'Full HD' },
+              { id: '1440p', label: '1440p', sub: '2K' },
+              { id: '4k', label: '4K', sub: 'UHD' },
+            ] as const
+          ).map((res) => (
+            <button
+              key={res.id}
+              type="button"
+              disabled={isLocked}
+              onClick={() => onChangeSettings({ exportResolution: res.id })}
+              className={`py-2 px-1.5 rounded-lg border text-center transition-colors cursor-pointer ${
+                settings.exportResolution === res.id
+                  ? 'bg-blue-600/20 border-blue-500 text-white'
+                  : 'bg-[#141B29] border-slate-800 text-slate-300 hover:border-slate-700'
+              }`}
+            >
+              <div className="text-xs font-semibold font-mono tabular-nums">
+                {res.label}
+              </div>
+              <div className="text-[10px] text-slate-400 mt-0.5">{res.sub}</div>
+            </button>
+          ))}
         </div>
       </div>
 

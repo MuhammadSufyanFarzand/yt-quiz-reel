@@ -1,15 +1,24 @@
 // =========================================================================
-// Synthesized Broadcast Sound Effects (works in both Preview & Video Export)
+// Synthesized Broadcast Sound Effects
+// Works for both Real-time Preview (AudioContext) & Fast Offline Export
+// (OfflineAudioContext with exact scheduled timestamps).
 // =========================================================================
 
-function canPlayAudio(audioCtx: AudioContext): boolean {
+function canScheduleAudio(audioCtx: BaseAudioContext, atTime?: number): boolean {
+  if (typeof atTime === 'number') {
+    return true;
+  }
   return audioCtx.state === 'running';
 }
 
-export function playOptionPopSfx(audioCtx: AudioContext, dest: AudioNode) {
-  if (!canPlayAudio(audioCtx)) return;
+export function playOptionPopSfx(
+  audioCtx: BaseAudioContext,
+  dest: AudioNode,
+  atTime?: number,
+) {
+  if (!canScheduleAudio(audioCtx, atTime)) return;
   try {
-    const now = audioCtx.currentTime;
+    const now = typeof atTime === 'number' ? atTime : audioCtx.currentTime;
     const osc = audioCtx.createOscillator();
     const gain = audioCtx.createGain();
     osc.type = 'sine';
@@ -30,13 +39,14 @@ export function playOptionPopSfx(audioCtx: AudioContext, dest: AudioNode) {
 }
 
 export function playCountdownTickSfx(
-  audioCtx: AudioContext,
+  audioCtx: BaseAudioContext,
   dest: AudioNode,
   secondsLeft: number,
+  atTime?: number,
 ) {
-  if (!canPlayAudio(audioCtx)) return;
+  if (!canScheduleAudio(audioCtx, atTime)) return;
   try {
-    const now = audioCtx.currentTime;
+    const now = typeof atTime === 'number' ? atTime : audioCtx.currentTime;
     const isUrgent = secondsLeft <= 2;
 
     const osc = audioCtx.createOscillator();
@@ -73,10 +83,14 @@ export function playCountdownTickSfx(
   }
 }
 
-export function playRevealChimeSfx(audioCtx: AudioContext, dest: AudioNode) {
-  if (!canPlayAudio(audioCtx)) return;
+export function playRevealChimeSfx(
+  audioCtx: BaseAudioContext,
+  dest: AudioNode,
+  atTime?: number,
+) {
+  if (!canScheduleAudio(audioCtx, atTime)) return;
   try {
-    const now = audioCtx.currentTime;
+    const now = typeof atTime === 'number' ? atTime : audioCtx.currentTime;
     const notes = [523.25, 659.25, 783.99, 1046.5];
     notes.forEach((freq, idx) => {
       const start = now + idx * 0.065;
@@ -99,10 +113,14 @@ export function playRevealChimeSfx(audioCtx: AudioContext, dest: AudioNode) {
   }
 }
 
-export function playTransitionSwooshSfx(audioCtx: AudioContext, dest: AudioNode) {
-  if (!canPlayAudio(audioCtx)) return;
+export function playTransitionSwooshSfx(
+  audioCtx: BaseAudioContext,
+  dest: AudioNode,
+  atTime?: number,
+) {
+  if (!canScheduleAudio(audioCtx, atTime)) return;
   try {
-    const now = audioCtx.currentTime;
+    const now = typeof atTime === 'number' ? atTime : audioCtx.currentTime;
     const duration = 0.24;
     const sampleRate = audioCtx.sampleRate;
     const buffer = audioCtx.createBuffer(

@@ -49,14 +49,23 @@ function sleep(ms: number, signal: AbortSignal): Promise<void> {
   });
 }
 
-function chooseMimeType(): string {
-  const candidates = [
+function chooseMimeType(preferMp4: boolean): string {
+  const mp4Candidates = [
+    'video/mp4;codecs=avc1.42E01E,mp4a.40.2',
+    'video/mp4;codecs=avc1',
+    'video/mp4',
+  ];
+  const webmCandidates = [
     'video/webm;codecs=vp9,opus',
     'video/webm;codecs=vp8,opus',
     'video/webm;codecs=vp9',
     'video/webm;codecs=vp8',
     'video/webm',
   ];
+  const candidates = preferMp4
+    ? [...mp4Candidates, ...webmCandidates]
+    : [...webmCandidates, ...mp4Candidates];
+
   for (const type of candidates) {
     if (
       typeof MediaRecorder !== 'undefined' &&
@@ -219,7 +228,7 @@ export async function runQuizSequence({
     }
     const combinedStream = new MediaStream(tracks);
 
-    const preferredMime = chooseMimeType();
+    const preferredMime = chooseMimeType(settings.exportFormat !== 'webm');
     const { recorder, mimeType } = createSafeMediaRecorder(
       combinedStream,
       preferredMime,

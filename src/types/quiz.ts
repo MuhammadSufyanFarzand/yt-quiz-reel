@@ -30,6 +30,12 @@ export interface QuizSlide {
 
 export type VideoAspectRatio = '9:16' | '16:9';
 
+export type ExportFormat = 'mp4' | 'mov' | 'webm';
+
+export type ExportResolution = '720p' | '1080p' | '1440p' | '4k';
+
+export type ExportFps = 30 | 60;
+
 export type VideoThemeId =
   | 'midnight'
   | 'studio-light'
@@ -48,6 +54,12 @@ export interface ProjectSettings {
   revealDuration: number;
   /** Synthesized broadcast SFX (option pop, countdown ticks, reveal chime, swoosh) */
   soundEffects: boolean;
+  /** Export container format (default mp4) */
+  exportFormat: ExportFormat;
+  /** Export video resolution (default 1080p Full HD, up to 4K UHD) */
+  exportResolution: ExportResolution;
+  /** Export frame rate (default 30fps) */
+  exportFps: ExportFps;
 }
 
 export type PlaybackPhase =

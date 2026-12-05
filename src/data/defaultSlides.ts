@@ -13,6 +13,9 @@ export const DEFAULT_SETTINGS: ProjectSettings = {
   optionDuration: 2,
   revealDuration: 2,
   soundEffects: true,
+  exportFormat: 'mp4',
+  exportResolution: '1080p',
+  exportFps: 30,
 };
 
 export const DEFAULT_SLIDES: QuizSlide[] = [

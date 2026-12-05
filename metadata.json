@@ -1,0 +1,6 @@
+{
+  "name": "QuizReel Studio",
+  "description": "Create narrated quiz videos with text or image options, timed countdowns, automatic answer reveals, and instant video export.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
